@@ -32,7 +32,8 @@ class WakeWordModel private constructor(
             val result = session.run(mapOf(inputName to inputTensor))
             try {
                 val value = result.get(outputName) as? OnnxTensor ?: return 0f
-                value.floatValue.firstOrNull() ?: 0f
+                val fb = value.floatBuffer
+                if (fb.remaining() > 0) fb.get() else 0f
             } finally {
                 result.close()
             }
