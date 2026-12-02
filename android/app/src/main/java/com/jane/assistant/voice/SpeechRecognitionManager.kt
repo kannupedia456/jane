@@ -101,7 +101,8 @@ class SpeechRecognitionManager(
         if (ContextCompat.checkSelfPermission(context.applicationContext, Manifest.permission.RECORD_AUDIO) !=
             PackageManager.PERMISSION_GRANTED
         ) {
-            sendError("Microphone permission denied.")
+            sendError("Microphone permission denied. Re-enable microphone access in Android app settings.")
+            onIdle()
             return
         }
 
@@ -115,6 +116,7 @@ class SpeechRecognitionManager(
         if (sr == null) {
             lifecycle = Lifecycle.IDLE
             sendError("Speech recognition service is unavailable.")
+            onIdle()
             return
         }
 
@@ -142,6 +144,7 @@ class SpeechRecognitionManager(
             recognizer = null
             SpeechService.stop(context)
             sendError("Speech recognition could not start.")
+            onIdle()
         }
     }
 

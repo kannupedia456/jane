@@ -67,12 +67,16 @@ class OverlayManager(
     }
 
     @SuppressLint("ClickableViewAccessibility")
-    fun show(): Boolean {
-        if (overlayView != null) return true // avoid duplicates
+    fun show(initiallyHidden: Boolean = false): Boolean {
+        if (overlayView != null) {
+            if (!initiallyHidden) reveal()
+            return true // avoid duplicates
+        }
         if (!canDrawOverlays()) return false
 
-        val layoutParams = buildLayoutParams()
+        val layoutParams = buildLayoutParams(initiallyHidden)
         val view = LayoutInflater.from(context).inflate(R.layout.view_orb_overlay, null)
+        if (initiallyHidden) view.visibility = View.INVISIBLE
         val assetLoader = WebViewAssetLoader.Builder()
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(context))
             .build()
@@ -89,14 +93,12 @@ class OverlayManager(
 
         // Wake-word detection -> activate the existing listening flow.
         WakeWordService.detectionListener = {
-            mainHandler.post { spManager.startListening() }
+            mainHandler.post {
+                reveal()
+                spManager.startListening()
+            }
         }
         WakeWordService.statusListener = { event -> bridge?.sendEvent(event) }
-
-        // Restart detection if it was enabled in a previous session.
-        if (WakeWordSettings.isEnabled(context)) {
-            WakeWordService.setEnabled(context, true)
-        }
 
         val overlayWebView = view.findViewById<WebView>(R.id.orb_overlay_webview).apply {
             setBackgroundColor(Color.TRANSPARENT)
@@ -201,6 +203,15 @@ class OverlayManager(
         }
     }
 
+    /** Make the dormant overlay visible and interactive after a wake-word hit. */
+    fun reveal() {
+        val view = overlayView ?: return
+        view.visibility = View.VISIBLE
+        val params = view.layoutParams as? WindowManager.LayoutParams ?: return
+        params.flags = params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+        runCatching { windowManager.updateViewLayout(view, params) }
+    }
+
     fun remove() {
         overlayWebView?.let { webView ->
             runCatching {
@@ -224,7 +235,7 @@ class OverlayManager(
         speechOutput = null
     }
 
-    private fun buildLayoutParams(): WindowManager.LayoutParams {
+    private fun buildLayoutParams(initiallyHidden: Boolean): WindowManager.LayoutParams {
         val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
         } else {
@@ -238,7 +249,8 @@ class OverlayManager(
             width,
             height,
             type,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                (if (initiallyHidden) WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE else 0),
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.START

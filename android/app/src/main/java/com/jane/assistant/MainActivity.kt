@@ -1,25 +1,21 @@
 package com.jane.assistant
 
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import com.jane.assistant.overlay.OverlayManager
 import com.jane.assistant.permissions.PermissionManager
+import com.jane.assistant.wakeword.WakeWordService
+import com.jane.assistant.wakeword.WakeWordSettings
 
-/**
- * Application entry point.
- *
- * The full-screen assistant UI has been removed: this activity is a minimal
- * launcher that requests overlay permission and shows the floating widget,
- * which is now the primary interface (it hosts the assistant WebView and its
- * native speech bridge).
- */
+/** Launcher entry point: starts background wake-word mode; the orb is revealed only after detection. */
 class MainActivity : ComponentActivity() {
 
     private lateinit var overlayManager: OverlayManager
     private lateinit var permissionManager: PermissionManager
-
-    /** Guards against requesting overlay permission more than once per session. */
-    private var overlayRequested = false
+    private var overlayPermissionRequested = false
+    private var microphoneRequestInProgress = false
+    private var startupHandled = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -27,34 +23,79 @@ class MainActivity : ComponentActivity() {
 
         permissionManager = PermissionManager(this)
         overlayManager = OverlayManager(applicationContext, permissionManager)
-
-        handleOverlayMode()
+        handleLaunchIntent()
     }
 
-    private fun handleOverlayMode() {
-        if (overlayManager.canDrawOverlays()) {
-            val shown = overlayManager.show()
-            if (shown && !intent.getBooleanExtra(OverlayManager.EXTRA_OPEN_ASSISTANT, false)) {
-                sendToBackground()
+    private fun handleLaunchIntent() {
+        if (intent.getBooleanExtra(OverlayManager.EXTRA_OPEN_ASSISTANT, false)) {
+            startupHandled = true
+            if (overlayManager.canDrawOverlays()) {
+                overlayManager.show()
+            } else {
+                requestOverlayPermission()
             }
-        } else if (!overlayRequested) {
-            overlayRequested = true
-            overlayManager.requestOverlayPermission()
+            return
+        }
+        startWakeModeWhenReady()
+    }
+
+    private fun startWakeModeWhenReady() {
+        if (startupHandled || microphoneRequestInProgress) return
+        if (!overlayManager.canDrawOverlays()) {
+            requestOverlayPermission()
+            return
+        }
+        if (permissionManager.hasRecordAudioPermission()) {
+            startWakeMode()
+            return
+        }
+
+        microphoneRequestInProgress = true
+        permissionManager.requestRecordAudio { granted ->
+            microphoneRequestInProgress = false
+            if (granted) {
+                startWakeMode()
+            } else {
+                startupHandled = true
+                Toast.makeText(
+                    this,
+                    "Allow microphone access to use Hey Jane voice activation.",
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
         }
     }
 
-    private fun sendToBackground() {
+    private fun startWakeMode() {
+        if (startupHandled) return
+        startupHandled = true
+        // Create the WebView/assistant bridge before starting capture, but keep
+        // its window invisible and untouchable until the wake word is confirmed.
+        if (!overlayManager.show(initiallyHidden = true)) {
+            startupHandled = false
+            Toast.makeText(this, "Jane could not create the floating assistant.", Toast.LENGTH_LONG).show()
+            return
+        }
+        WakeWordSettings.setEnabled(this, true)
+        WakeWordService.setEnabled(this, true)
         window.decorView.post { moveTaskToBack(true) }
+    }
+
+    private fun requestOverlayPermission() {
+        if (overlayPermissionRequested) return
+        overlayPermissionRequested = true
+        overlayManager.requestOverlayPermission()
     }
 
     override fun onResume() {
         super.onResume()
-        // Returning from the overlay-permission settings screen: if the user
-        // granted it, show the widget and enter overlay mode.
-        if (overlayRequested && overlayManager.canDrawOverlays()) {
-            val shown = overlayManager.show()
-            if (shown && !intent.getBooleanExtra(OverlayManager.EXTRA_OPEN_ASSISTANT, false)) {
-                sendToBackground()
+        if (overlayPermissionRequested && overlayManager.canDrawOverlays()) {
+            overlayPermissionRequested = false
+            if (intent.getBooleanExtra(OverlayManager.EXTRA_OPEN_ASSISTANT, false)) {
+                overlayManager.show()
+            } else {
+                startupHandled = false
+                startWakeModeWhenReady()
             }
         }
     }
@@ -62,10 +103,19 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (intent.getBooleanExtra(OverlayManager.EXTRA_OPEN_ASSISTANT, false)) {
+            startupHandled = true
+            if (overlayManager.canDrawOverlays()) {
+                overlayManager.show()
+                if (WakeWordSettings.isEnabled(this)) WakeWordService.setEnabled(this, true)
+            }
+        }
     }
 
     override fun onDestroy() {
-        overlayManager.remove()
+        // Moving the launcher task to the background must not tear down the
+        // overlay or the microphone service. Clean up only on an explicit finish.
+        if (isFinishing) overlayManager.remove()
         super.onDestroy()
     }
 }

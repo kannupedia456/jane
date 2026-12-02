@@ -32,13 +32,15 @@ class WakeWordDetector(
 
     private val audio = AudioCapture { samples -> onSamples(samples) }
 
-    fun start() {
-        if (!running.compareAndSet(false, true)) return
+    fun start(): Boolean {
+        if (!running.compareAndSet(false, true)) return true
         paused = false
         frameFill = 0
         pendingFrames.clear()
         consecutiveHit = 0
-        audio.start()
+        val started = audio.start()
+        if (!started) running.set(false)
+        return started
     }
 
     fun stop() {

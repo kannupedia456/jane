@@ -51,16 +51,19 @@ class AudioCapture(
             return false
         }
 
+        try {
+            rec.startRecording()
+            if (rec.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+                throw IllegalStateException("AudioRecord did not enter recording state")
+            }
+        } catch (_: Exception) {
+            running.set(false)
+            runCatching { rec.release() }
+            return false
+        }
+
         record = rec
         thread = Thread({
-            try {
-                rec.startRecording()
-            } catch (e: Exception) {
-                running.set(false)
-                runCatching { rec.release() }
-                record = null
-                return@Thread
-            }
             val buf = ShortArray(minBuf * 2)
             val floats = FloatArray(buf.size)
             while (running.get()) {

@@ -34,8 +34,21 @@ class WakeWordService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        startForegroundInternal()
+        try {
+            startForegroundInternal()
+        } catch (e: Exception) {
+            statusListener?.invoke(
+                JSONObject()
+                    .put("type", "wakeWordStatus")
+                    .put("enabled", WakeWordSettings.isEnabled(this))
+                    .put("modelLoaded", false)
+                    .put("error", e.message ?: "Android blocked background microphone access."),
+            )
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
         when (intent?.action) {
+            null -> if (WakeWordSettings.isEnabled(this)) ensureDetector()
             ACTION_SET_ENABLED -> {
                 val enabled = intent.getBooleanExtra(EXTRA_ENABLED, true)
                 WakeWordSettings.setEnabled(this, enabled)
@@ -53,7 +66,7 @@ class WakeWordService : Service() {
             }
             ACTION_RESUME -> detector?.resume()
         }
-        return START_NOT_STICKY
+        return if (WakeWordSettings.isEnabled(this)) START_STICKY else START_NOT_STICKY
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -74,18 +87,47 @@ class WakeWordService : Service() {
             return
         }
 
+        val d = WakeWordDetector(model) {
+            val listener = detectionListener
+            if (listener != null) {
+                listener.invoke()
+            } else {
+                // If Android recreated the service after process death, no
+                // OverlayManager listener exists yet. Bring up the launcher
+                // so it can reattach and reveal the assistant.
+                runCatching {
+                    startActivity(
+                        Intent(this, MainActivity::class.java)
+                            .putExtra(com.jane.assistant.overlay.OverlayManager.EXTRA_OPEN_ASSISTANT, true)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                    )
+                }
+            }
+        }
+        d.setThreshold(WakeWordSettings.getThreshold(this))
+        if (!d.start()) {
+            d.close()
+            statusListener?.invoke(
+                JSONObject()
+                    .put("type", "wakeWordStatus")
+                    .put("enabled", true)
+                    .put("modelLoaded", false)
+                    .put("error", "Jane could not open the microphone. Check microphone permission and close other apps using it."),
+            )
+            modelLoaded = false
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            return
+        }
+        detector = d
+        modelLoaded = true
         statusListener?.invoke(
             JSONObject()
                 .put("type", "wakeWordStatus")
                 .put("enabled", true)
+                .put("threshold", WakeWordSettings.getThreshold(this).toDouble())
                 .put("modelLoaded", true),
         )
-        modelLoaded = true
-
-        val d = WakeWordDetector(model) { detectionListener?.invoke() }
-        d.setThreshold(WakeWordSettings.getThreshold(this))
-        detector = d
-        d.start()
     }
 
     private fun stopDetector() {
