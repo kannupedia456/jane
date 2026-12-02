@@ -1,5 +1,6 @@
 package com.jane.assistant.wakeword
 
+import android.util.Log
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -12,6 +13,10 @@ import java.util.concurrent.atomic.AtomicBoolean
  * The detector is single-threaded: audio arrives on the capture thread, so all
  * state is touched from one thread. [pause]/[resume] are called from the main
  * thread while capture is stopped, which is safe.
+ *
+ * Temporal window: 16 frames × HOP_SAMPLES (64 ms) ≈ 1.02 s, so a full
+ * "Hey Jane" utterance fits inside a single window. Frames overlap 50%
+ * (N_FFT = 2 × HOP_SAMPLES).
  */
 class WakeWordDetector(
     private val model: WakeWordModel,
@@ -20,8 +25,14 @@ class WakeWordDetector(
     private val mel = MelFilterbank(AudioCapture.SAMPLE_RATE, N_FFT, N_MELS)
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
-    private val frameBuffer = FloatArray(N_FFT)
-    private var frameFill = 0
+    /** Ring buffer of the last N_FFT samples (chronological order via writeIdx). */
+    private val ring = FloatArray(N_FFT)
+    private var writeIdx = 0
+
+    /** Accumulates HOP_SAMPLES before advancing the window by one frame. */
+    private val hopBuf = FloatArray(HOP_SAMPLES)
+    private var hopCount = 0
+
     private val pendingFrames = ArrayDeque<FloatArray>()
 
     private val running = AtomicBoolean(false)
@@ -35,7 +46,9 @@ class WakeWordDetector(
     fun start(): Boolean {
         if (!running.compareAndSet(false, true)) return true
         paused = false
-        frameFill = 0
+        hopCount = 0
+        writeIdx = 0
+        ring.fill(0f)
         pendingFrames.clear()
         consecutiveHit = 0
         val started = audio.start()
@@ -59,7 +72,9 @@ class WakeWordDetector(
     fun resume() {
         paused = false
         consecutiveHit = 0
-        frameFill = 0
+        hopCount = 0
+        writeIdx = 0
+        ring.fill(0f)
         pendingFrames.clear()
         if (running.get()) {
             audio.start()
@@ -79,18 +94,34 @@ class WakeWordDetector(
     private fun onSamples(samples: FloatArray) {
         if (!running.get() || paused) return
         for (s in samples) {
-            frameBuffer[frameFill++] = s
-            if (frameFill == N_FFT) {
-                frameFill = 0
-                val magnitude = RealFft.magnitudeSpectrum(frameBuffer)
-                pendingFrames.addLast(mel.frameFeatures(magnitude))
-                if (pendingFrames.size > WakeWordModel.FRAMES) {
-                    pendingFrames.removeFirst()
-                }
-                if (pendingFrames.size == WakeWordModel.FRAMES) {
-                    evaluate()
-                }
+            hopBuf[hopCount++] = s
+            if (hopCount == HOP_SAMPLES) {
+                hopCount = 0
+                advanceWindow()
             }
+        }
+    }
+
+    private fun advanceWindow() {
+        // Write HOP_SAMPLES new samples into the ring buffer.
+        for (i in 0 until HOP_SAMPLES) {
+            ring[writeIdx] = hopBuf[i]
+            writeIdx = (writeIdx + 1) % N_FFT
+        }
+
+        // Snapshot the last N_FFT samples in chronological order.
+        val win = FloatArray(N_FFT)
+        for (i in 0 until N_FFT) {
+            win[i] = ring[(writeIdx + i) % N_FFT]
+        }
+
+        val magnitude = RealFft.magnitudeSpectrum(win)
+        pendingFrames.addLast(mel.frameFeatures(magnitude))
+        if (pendingFrames.size > WakeWordModel.FRAMES) {
+            pendingFrames.removeFirst()
+        }
+        if (pendingFrames.size == WakeWordModel.FRAMES) {
+            evaluate()
         }
     }
 
@@ -106,9 +137,17 @@ class WakeWordDetector(
         }
 
         val confidence = model.predict(features)
+
+        // Diagnostics: log any non-trivial confidence so we can see whether the
+        // model is producing any signal at all for the user's voice.
+        if (confidence >= LOG_FLOOR) {
+            Log.d(TAG, "Hey Jane confidence=$confidence (threshold=$threshold)")
+        }
+
         if (confidence >= threshold) {
             consecutiveHit++
             if (consecutiveHit >= CONFIRMATION_HITS) {
+                Log.i(TAG, "Wake word confirmed (confidence=$confidence)")
                 consecutiveHit = 0
                 paused = true
                 cooldownUntilMs = now + COOLDOWN_MS
@@ -124,7 +163,14 @@ class WakeWordDetector(
     }
 
     companion object {
-        const val N_FFT = 512
+        private const val TAG = "JaneWakeWord"
+
+        /** 128 ms FFT window. */
+        const val N_FFT = 2048
+
+        /** 64 ms frame stride → 16 frames ≈ 1.02 s total window. */
+        const val HOP_SAMPLES = 1024
+
         const val N_MELS = 96
         const val DEFAULT_THRESHOLD = 0.5f
 
@@ -133,5 +179,8 @@ class WakeWordDetector(
 
         /** Debounce after a detection so one utterance fires once. */
         const val COOLDOWN_MS = 3000L
+
+        /** Log confidences at/above this value (diagnostics). */
+        private const val LOG_FLOOR = 0.15f
     }
 }
