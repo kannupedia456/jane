@@ -1,0 +1,92 @@
+package com.jane.assistant.webview
+
+import com.jane.assistant.permissions.PermissionManager
+import com.jane.assistant.voice.SpeechOutput
+import com.jane.assistant.voice.SpeechRecognitionManager
+import org.json.JSONObject
+
+/**
+ * Restricted JavaScript <-> Kotlin bridge.
+ *
+ * JS -> Kotlin: `window.JaneAndroid.postMessage(jsonString)`
+ * Kotlin -> JS: `window.receiveFromAndroid(jsonString)`
+ *
+ * Security model:
+ *  - Only two methods are exposed via @JavascriptInterface: [postMessage] and
+ *    [getPlatform]. No other native capability is reachable from JS.
+ *  - [postMessage] validates every command: unknown types are ignored and
+ *    malformed JSON is swallowed, so a bad message can never crash the app.
+ *  - All WebView JavaScript is evaluated on the main thread.
+ */
+class WebViewBridge(
+    private val webView: android.webkit.WebView,
+    private val speechManager: SpeechRecognitionManager,
+    private val speechOutput: SpeechOutput,
+    private val permissionManager: PermissionManager,
+) {
+
+    @android.webkit.JavascriptInterface
+    fun postMessage(message: String) {
+        // @JavascriptInterface methods run on a background thread; hop to the
+        // main thread before touching the WebView or native services.
+        webView.post { handleCommand(message) }
+    }
+
+    @android.webkit.JavascriptInterface
+    fun getPlatform(): String = "android"
+
+    private fun handleCommand(message: String) {
+        val json = try {
+            JSONObject(message)
+        } catch (e: Exception) {
+            return // malformed input: ignore safely
+        }
+
+        when (json.optString("type")) {
+            "startListening" -> {
+                if (permissionManager.hasRecordAudioPermission()) {
+                    speechManager.startListening()
+                } else {
+                    permissionManager.requestRecordAudio { granted ->
+                        if (granted) {
+                            speechManager.startListening()
+                        } else if (permissionManager.isRecordAudioPermanentlyDenied()) {
+                            sendError("Microphone permission is permanently denied. Enable it in Settings.")
+                        } else {
+                            sendError("Microphone permission denied.")
+                        }
+                    }
+                }
+            }
+            "stopListening" -> speechManager.stopListening()
+            "speak" -> {
+                val text = json.optString("text").trim()
+                if (text.isNotEmpty()) speechOutput.speak(text)
+            }
+            else -> Unit // ignore unknown commands
+        }
+    }
+
+    /** Push a structured event into React. Safe to call from any thread. */
+    fun sendEvent(event: JSONObject) {
+        webView.post {
+            val script = "window.receiveFromAndroid(${JSONObject.quote(event.toString())})"
+            webView.evaluateJavascript(script, null)
+        }
+    }
+
+    fun sendState(state: String) =
+        sendEvent(JSONObject().put("type", "state").put("state", state))
+
+    fun sendTranscript(text: String) =
+        sendEvent(JSONObject().put("type", "transcript").put("text", text))
+
+    fun sendResponse(text: String) =
+        sendEvent(JSONObject().put("type", "response").put("text", text))
+
+    fun sendAudioLevel(level: Float) =
+        sendEvent(JSONObject().put("type", "audioLevel").put("level", level.toDouble()))
+
+    fun sendError(message: String) =
+        sendEvent(JSONObject().put("type", "error").put("message", message))
+}

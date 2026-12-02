@@ -1,0 +1,21 @@
+export type AssistantState = 'listening' | 'thinking' | 'speaking'
+
+export type AssistantEvent =
+  | { type: 'state'; state: AssistantState }
+  | { type: 'transcript'; text: string }
+  | { type: 'partialTranscript'; text: string }
+  | { type: 'response'; text: string }
+  | { type: 'audioLevel'; level: number }
+  | { type: 'error'; message: string }
+
+export type AssistantEventHandler = (event: AssistantEvent) => void
+
+/**
+ * Commands the frontend sends to the native Android host (JS -> Kotlin).
+ * These are validated on the native side; unknown/malformed commands are
+ * ignored safely.
+ */
+export type NativeCommand =
+  | { type: 'startListening' }
+  | { type: 'stopListening' }
+  | { type: 'speak'; text: string }

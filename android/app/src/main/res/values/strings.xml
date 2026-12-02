@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">Jane</string>
+    <string name="overlay_orb_desc">Jane floating assistant</string>
+    <string name="speech_notification_channel">Voice Assistant</string>
+    <string name="speech_notification_title">Jane is listening</string>
+    <string name="speech_notification_text">Tap the orb to stop.</string>
+</resources>

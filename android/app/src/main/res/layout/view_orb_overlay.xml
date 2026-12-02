@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/orb_overlay_card"
+    android:layout_width="180dp"
+    android:layout_height="228dp"
+    android:background="@android:color/transparent"
+    android:clickable="true"
+    android:focusable="false"
+    android:contentDescription="@string/overlay_orb_desc">
+
+    <WebView
+        android:id="@+id/orb_overlay_webview"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@android:color/transparent"
+        android:overScrollMode="never"
+        android:scrollbars="none" />
+
+</FrameLayout>
