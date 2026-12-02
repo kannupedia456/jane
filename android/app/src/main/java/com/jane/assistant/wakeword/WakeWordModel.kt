@@ -4,6 +4,7 @@ import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import android.content.Context
+import java.nio.FloatBuffer
 
 /**
  * Loads the "Hey Jane" ONNX classifier and runs inference.
@@ -26,14 +27,14 @@ class WakeWordModel private constructor(
     /** Runs one forward pass. [features] must contain FRAMES * FEATURES floats. */
     fun predict(features: FloatArray): Float {
         val inputShape = longArrayOf(1, FRAMES.toLong(), FEATURES.toLong())
-        val inputTensor = OnnxTensor.createTensor(env, features, inputShape)
+        val inputTensor = OnnxTensor.createTensor(env, FloatBuffer.wrap(features), inputShape)
         return try {
-            val output = session.run(mapOf(inputName to inputTensor))
+            val result = session.run(mapOf(inputName to inputTensor))
             try {
-                val value = output[outputName] as? OnnxTensor ?: return 0f
+                val value = result.get(outputName) as? OnnxTensor ?: return 0f
                 value.floatValue.firstOrNull() ?: 0f
             } finally {
-                output.values.forEach { it.close() }
+                result.close()
             }
         } finally {
             inputTensor.close()
