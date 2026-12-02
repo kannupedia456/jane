@@ -69,9 +69,10 @@ class MainActivity : ComponentActivity() {
     private fun startWakeMode() {
         if (startupHandled) return
         startupHandled = true
-        // Create the WebView/assistant bridge before starting capture, but keep
-        // its window invisible and untouchable until the wake word is confirmed.
-        if (!overlayManager.show(initiallyHidden = true)) {
+        // Create the WebView/assistant bridge before starting capture. The window
+        // is shown visibly during the confidence-debug phase so the live score is
+        // visible; restore hidden-until-trigger once detection is verified.
+        if (!overlayManager.show()) {
             startupHandled = false
             Toast.makeText(this, "Jane could not create the floating assistant.", Toast.LENGTH_LONG).show()
             return

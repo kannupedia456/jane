@@ -21,6 +21,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 class WakeWordDetector(
     private val model: WakeWordModel,
     private val onDetected: () -> Unit,
+    private val onConfidence: (Float) -> Unit = {},
 ) {
     private val mel = MelFilterbank(AudioCapture.SAMPLE_RATE, N_FFT, N_MELS)
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -137,6 +138,7 @@ class WakeWordDetector(
         }
 
         val confidence = model.predict(features)
+        onConfidence(confidence)
 
         // Diagnostics: log any non-trivial confidence so we can see whether the
         // model is producing any signal at all for the user's voice.

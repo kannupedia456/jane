@@ -87,23 +87,35 @@ class WakeWordService : Service() {
             return
         }
 
-        val d = WakeWordDetector(model) {
-            val listener = detectionListener
-            if (listener != null) {
-                listener.invoke()
-            } else {
-                // If Android recreated the service after process death, no
-                // OverlayManager listener exists yet. Bring up the launcher
-                // so it can reattach and reveal the assistant.
-                runCatching {
-                    startActivity(
-                        Intent(this, MainActivity::class.java)
-                            .putExtra(com.jane.assistant.overlay.OverlayManager.EXTRA_OPEN_ASSISTANT, true)
-                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
-                    )
+        val d = WakeWordDetector(
+            model,
+            onDetected = {
+                val listener = detectionListener
+                if (listener != null) {
+                    listener.invoke()
+                } else {
+                    // If Android recreated the service after process death, no
+                    // OverlayManager listener exists yet. Bring up the launcher
+                    // so it can reattach and reveal the assistant.
+                    runCatching {
+                        startActivity(
+                            Intent(this, MainActivity::class.java)
+                                .putExtra(com.jane.assistant.overlay.OverlayManager.EXTRA_OPEN_ASSISTANT, true)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                        )
+                    }
                 }
-            }
-        }
+            },
+            onConfidence = { conf ->
+                // Stream the live confidence to the UI so it can be debugged on
+                // the phone without logcat.
+                statusListener?.invoke(
+                    JSONObject()
+                        .put("type", "wakeWordConfidence")
+                        .put("value", conf.toDouble()),
+                )
+            },
+        )
         d.setThreshold(WakeWordSettings.getThreshold(this))
         if (!d.start()) {
             d.close()

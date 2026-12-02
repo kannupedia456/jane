@@ -70,6 +70,7 @@ export function useAssistantState() {
   const [audioLevel, setAudioLevel] = useState(0)
   const [error, setError] = useState<string | null>(null)
   const [partialTranscript, setPartialTranscript] = useState<string | null>(null)
+  const [wakeConfidence, setWakeConfidence] = useState<number | null>(null)
 
   const stateRef = useRef<AssistantState>('listening')
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null)
@@ -372,7 +373,9 @@ export function useAssistantState() {
         setPartialTranscript(event.text)
         setError(null)
       } else if (event.type === 'response') applyState('speaking', false)
-      else if (event.type === 'error') {
+      else if (event.type === 'wakeWordConfidence') {
+        setWakeConfidence(Number.isFinite(event.value) ? Math.max(0, Math.min(1, event.value)) : 0)
+      } else if (event.type === 'error') {
         setError(event.message)
         if (isAndroidBridgeAvailable()) {
           // A native failure (e.g. permission denied) ends the session: return
@@ -392,5 +395,5 @@ export function useAssistantState() {
     }
   }, [applyState, clearTimers, clearStopFallback, releaseRecognition])
 
-  return { state, audioLevel, error, partialTranscript, toggleListening, setMockState }
+  return { state, audioLevel, error, partialTranscript, wakeConfidence, toggleListening, setMockState }
 }

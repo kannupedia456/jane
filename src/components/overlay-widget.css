@@ -67,3 +67,43 @@ html:has(.overlay-widget), body:has(.overlay-widget), #root:has(.overlay-widget)
   -webkit-line-clamp: 2;
   overflow: hidden;
 }
+
+/* Live wake-word confidence readout (debug helper). */
+.overlay-confidence {
+  width: 100%;
+  margin-top: 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.overlay-confidence-label {
+  font: 600 10px/1 Inter, sans-serif;
+  color: #5a6b8c;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.overlay-confidence-bar {
+  flex: 1;
+  height: 6px;
+  border-radius: 999px;
+  background: #e8ecf4;
+  overflow: hidden;
+}
+
+.overlay-confidence-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #6c5ce7, #a29bfe);
+  transition: width 80ms linear;
+}
+
+.overlay-confidence-value {
+  font: 700 12px/1 Inter, sans-serif;
+  color: #111b31;
+  min-width: 34px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
