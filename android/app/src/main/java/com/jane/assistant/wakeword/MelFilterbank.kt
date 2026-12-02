@@ -6,7 +6,7 @@ import kotlin.math.pow
 
 /**
  * Log-mel spectrogram feature extraction — the OpenWakeWord-style preprocessor
- * that turns raw PCM frames into the 96-dim feature vectors the "Hey Jane"
+ * that turns raw PCM frames into the 96-dim feature vectors the "Hey Nova"
  * ONNX classifier expects.
  *
  * The classifier's first layer is a LayerNorm over the 96 features, so the

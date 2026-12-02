@@ -15,7 +15,7 @@ import com.jane.assistant.R
 import org.json.JSONObject
 
 /**
- * Foreground service that keeps "Hey Jane" wake-word audio capture alive while
+ * Foreground service that keeps "Hey Nova" wake-word audio capture alive while
  * the app is backgrounded behind the floating widget.
  *
  * Android 9+ restricts microphone access for background apps; a foreground

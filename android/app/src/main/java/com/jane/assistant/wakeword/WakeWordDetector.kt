@@ -4,7 +4,7 @@ import android.util.Log
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Continuously evaluates microphone audio against the "Hey Jane" model.
+ * Continuously evaluates microphone audio against the "Hey Nova" model.
  *
  * Pipeline:
  *   PCM → log-mel (96 bins) → sliding window of 16 frames → ONNX classifier
@@ -15,7 +15,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * thread while capture is stopped, which is safe.
  *
  * Temporal window: 16 frames × HOP_SAMPLES (64 ms) ≈ 1.02 s, so a full
- * "Hey Jane" utterance fits inside a single window. Frames overlap 50%
+ * "Hey Nova" utterance fits inside a single window. Frames overlap 50%
  * (N_FFT = 2 × HOP_SAMPLES).
  */
 class WakeWordDetector(
@@ -143,7 +143,7 @@ class WakeWordDetector(
         // Diagnostics: log any non-trivial confidence so we can see whether the
         // model is producing any signal at all for the user's voice.
         if (confidence >= LOG_FLOOR) {
-            Log.d(TAG, "Hey Jane confidence=$confidence (threshold=$threshold)")
+            Log.d(TAG, "Hey Nova confidence=$confidence (threshold=$threshold)")
         }
 
         if (confidence >= threshold) {

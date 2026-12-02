@@ -16,7 +16,7 @@ export function OverlayWidget() {
         <p className="overlay-status" aria-live="polite">{compactError ?? partialTranscript ?? status}</p>
         {typeof wakeConfidence === 'number' ? (
           <div className="overlay-confidence" aria-label="wake word confidence">
-            <span className="overlay-confidence-label">Hey Jane</span>
+            <span className="overlay-confidence-label">Hey Nova</span>
             <div className="overlay-confidence-bar">
               <div
                 className="overlay-confidence-fill"

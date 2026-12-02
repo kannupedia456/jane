@@ -59,7 +59,7 @@ class MainActivity : ComponentActivity() {
                 startupHandled = true
                 Toast.makeText(
                     this,
-                    "Allow microphone access to use Hey Jane voice activation.",
+                    "Allow microphone access to use Hey Nova voice activation.",
                     Toast.LENGTH_LONG,
                 ).show()
             }
