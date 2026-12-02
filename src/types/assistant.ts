@@ -7,6 +7,7 @@ export type AssistantEvent =
   | { type: 'response'; text: string }
   | { type: 'audioLevel'; level: number }
   | { type: 'error'; message: string }
+  | { type: 'wakeWordStatus'; enabled: boolean; threshold: number; modelLoaded: boolean; error?: string }
 
 export type AssistantEventHandler = (event: AssistantEvent) => void
 
@@ -19,3 +20,6 @@ export type NativeCommand =
   | { type: 'startListening' }
   | { type: 'stopListening' }
   | { type: 'speak'; text: string }
+  | { type: 'setWakeWordEnabled'; enabled: boolean }
+  | { type: 'setWakeWordThreshold'; threshold: number }
+  | { type: 'getWakeWordStatus' }

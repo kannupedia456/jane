@@ -23,6 +23,8 @@ import com.jane.assistant.permissions.PermissionManager
 import com.jane.assistant.voice.PlaceholderSpeechOutput
 import com.jane.assistant.voice.SpeechOutput
 import com.jane.assistant.voice.SpeechRecognitionManager
+import com.jane.assistant.wakeword.WakeWordService
+import com.jane.assistant.wakeword.WakeWordSettings
 import com.jane.assistant.webview.WebViewBridge
 
 /**
@@ -46,6 +48,7 @@ class OverlayManager(
     }
 
     private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private var overlayView: View? = null
     private var overlayWebView: WebView? = null
     private var bridge: WebViewBridge? = null
@@ -74,10 +77,26 @@ class OverlayManager(
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(context))
             .build()
 
-        val spManager = SpeechRecognitionManager(context) { event -> bridge?.sendEvent(event) }
+        val spManager = SpeechRecognitionManager(
+            context,
+            { event -> bridge?.sendEvent(event) },
+            // When a speech session fully closes, resume wake-word detection.
+            { if (WakeWordSettings.isEnabled(context)) WakeWordService.resume(context) },
+        )
         val spOutput = PlaceholderSpeechOutput { event -> bridge?.sendEvent(event) }
         speechManager = spManager
         speechOutput = spOutput
+
+        // Wake-word detection -> activate the existing listening flow.
+        WakeWordService.detectionListener = {
+            mainHandler.post { spManager.startListening() }
+        }
+        WakeWordService.statusListener = { event -> bridge?.sendEvent(event) }
+
+        // Restart detection if it was enabled in a previous session.
+        if (WakeWordSettings.isEnabled(context)) {
+            WakeWordService.setEnabled(context, true)
+        }
 
         val overlayWebView = view.findViewById<WebView>(R.id.orb_overlay_webview).apply {
             setBackgroundColor(Color.TRANSPARENT)
@@ -195,6 +214,10 @@ class OverlayManager(
             overlayView = null
         }
         bridge = null
+        // Stop wake-word detection and detach its listeners.
+        WakeWordService.detectionListener = null
+        WakeWordService.statusListener = null
+        WakeWordService.stop(context)
         speechManager?.release()
         speechManager = null
         speechOutput?.release()

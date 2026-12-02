@@ -38,6 +38,11 @@
             android:name=".voice.SpeechService"
             android:exported="false"
             android:foregroundServiceType="microphone" />
+
+        <service
+            android:name=".wakeword.WakeWordService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
     </application>
 
 </manifest>

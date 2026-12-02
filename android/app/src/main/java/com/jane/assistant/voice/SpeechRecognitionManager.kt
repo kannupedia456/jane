@@ -25,6 +25,7 @@ import org.json.JSONObject
 class SpeechRecognitionManager(
     private val context: Context,
     private val onEvent: (JSONObject) -> Unit,
+    private val onIdle: () -> Unit = {},
 ) {
 
     private enum class Lifecycle { IDLE, STARTING, ACTIVE, STOPPING }
@@ -183,6 +184,9 @@ class SpeechRecognitionManager(
         recognizer = null
         lifecycle = Lifecycle.IDLE
         SpeechService.stop(context)
+        // The session is fully closed; anything waiting on idle (e.g. wake-word
+        // detection) may resume now.
+        onIdle()
     }
 
     /** Release all resources. Called once when the activity is destroyed. */

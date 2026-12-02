@@ -1,0 +1,96 @@
+package com.jane.assistant.wakeword
+
+import android.annotation.SuppressLint
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * Captures 16 kHz mono PCM16 from the microphone on a dedicated background
+ * thread and forwards each chunk to [onSamples] as normalized floats in
+ * [-1, 1].
+ *
+ * Guarantees a single recording session: [start] is a no-op while running and
+ * [stop] fully releases the AudioRecord. The caller is responsible for
+ * serializing access (the detector pauses capture during speech sessions).
+ */
+class AudioCapture(
+    private val onSamples: (FloatArray) -> Unit,
+) {
+    private val running = AtomicBoolean(false)
+    private var thread: Thread? = null
+    private var record: AudioRecord? = null
+
+    @SuppressLint("MissingPermission")
+    fun start(): Boolean {
+        if (!running.compareAndSet(false, true)) return false
+
+        val minBuf = AudioRecord.getMinBufferSize(SAMPLE_RATE, CHANNEL, ENCODING)
+        if (minBuf <= 0) {
+            running.set(false)
+            return false
+        }
+
+        val rec = try {
+            AudioRecord(
+                MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                SAMPLE_RATE,
+                CHANNEL,
+                ENCODING,
+                minBuf * 2,
+            )
+        } catch (e: Exception) {
+            running.set(false)
+            return false
+        }
+
+        if (rec.state != AudioRecord.STATE_INITIALIZED) {
+            rec.release()
+            running.set(false)
+            return false
+        }
+
+        record = rec
+        thread = Thread({
+            try {
+                rec.startRecording()
+            } catch (e: Exception) {
+                running.set(false)
+                runCatching { rec.release() }
+                record = null
+                return@Thread
+            }
+            val buf = ShortArray(minBuf * 2)
+            val floats = FloatArray(buf.size)
+            while (running.get()) {
+                val read = rec.read(buf, 0, buf.size)
+                if (read > 0) {
+                    for (i in 0 until read) {
+                        floats[i] = buf[i] / 32768f
+                    }
+                    onSamples(floats.copyOf(read))
+                }
+            }
+        }, "JaneWakeWordAudio").apply { start() }
+
+        return true
+    }
+
+    fun stop() {
+        if (!running.compareAndSet(true, false)) return
+        thread?.join(500)
+        thread = null
+        record?.let { r ->
+            runCatching { r.stop() }
+            runCatching { r.release() }
+        }
+        record = null
+    }
+
+    companion object {
+        const val SAMPLE_RATE = 16000
+        private const val CHANNEL = AudioFormat.CHANNEL_IN_MONO
+        private const val ENCODING = AudioFormat.ENCODING_PCM_16BIT
+    }
+}

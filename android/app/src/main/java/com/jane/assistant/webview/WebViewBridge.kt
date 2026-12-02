@@ -3,6 +3,9 @@ package com.jane.assistant.webview
 import com.jane.assistant.permissions.PermissionManager
 import com.jane.assistant.voice.SpeechOutput
 import com.jane.assistant.voice.SpeechRecognitionManager
+import com.jane.assistant.wakeword.WakeWordDetector
+import com.jane.assistant.wakeword.WakeWordService
+import com.jane.assistant.wakeword.WakeWordSettings
 import org.json.JSONObject
 
 /**
@@ -62,6 +65,28 @@ class WebViewBridge(
             "speak" -> {
                 val text = json.optString("text").trim()
                 if (text.isNotEmpty()) speechOutput.speak(text)
+            }
+            "setWakeWordEnabled" -> {
+                val enabled = json.optBoolean("enabled", false)
+                WakeWordService.setEnabled(webView.context, enabled)
+            }
+            "setWakeWordThreshold" -> {
+                val threshold = json.optDouble(
+                    "threshold",
+                    WakeWordDetector.DEFAULT_THRESHOLD.toDouble(),
+                ).toFloat()
+                WakeWordService.setThreshold(webView.context, threshold)
+            }
+            "getWakeWordStatus" -> {
+                val enabled = WakeWordSettings.isEnabled(webView.context)
+                val threshold = WakeWordSettings.getThreshold(webView.context)
+                sendEvent(
+                    JSONObject()
+                        .put("type", "wakeWordStatus")
+                        .put("enabled", enabled)
+                        .put("threshold", threshold.toDouble())
+                        .put("modelLoaded", WakeWordService.modelLoaded),
+                )
             }
             else -> Unit // ignore unknown commands
         }

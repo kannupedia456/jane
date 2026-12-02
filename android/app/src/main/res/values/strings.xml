@@ -4,4 +4,7 @@
     <string name="speech_notification_channel">Voice Assistant</string>
     <string name="speech_notification_title">Jane is listening</string>
     <string name="speech_notification_text">Tap the orb to stop.</string>
+    <string name="wakeword_notification_channel">Hey Jane detection</string>
+    <string name="wakeword_notification_title">Jane is listening for “Hey Jane”</string>
+    <string name="wakeword_notification_text">Disable in settings to stop.</string>
 </resources>

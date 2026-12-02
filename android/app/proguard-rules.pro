@@ -6,3 +6,8 @@
 
 # WebViewAssetLoader is provided by androidx.webkit; keep its API.
 -keep class androidx.webkit.** { *; }
+
+# ONNX Runtime: keep the full Java API and its JNI entry points.
+-keep class ai.onnxruntime.** { *; }
+-keepclassmembers class ai.onnxruntime.** { *; }
+-dontwarn ai.onnxruntime.**
