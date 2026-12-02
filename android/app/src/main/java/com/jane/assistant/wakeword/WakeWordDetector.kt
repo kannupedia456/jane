@@ -22,6 +22,7 @@ class WakeWordDetector(
     private val model: WakeWordModel,
     private val onDetected: () -> Unit,
     private val onConfidence: (Float) -> Unit = {},
+    private val onAudioRms: (Float) -> Unit = {},
 ) {
     private val mel = MelFilterbank(AudioCapture.SAMPLE_RATE, N_FFT, N_MELS)
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -94,6 +95,11 @@ class WakeWordDetector(
 
     private fun onSamples(samples: FloatArray) {
         if (!running.get() || paused) return
+        if (samples.isNotEmpty()) {
+            var sumSquares = 0.0
+            for (sample in samples) sumSquares += sample.toDouble() * sample
+            onAudioRms(kotlin.math.sqrt(sumSquares / samples.size).toFloat())
+        }
         for (s in samples) {
             hopBuf[hopCount++] = s
             if (hopCount == HOP_SAMPLES) {

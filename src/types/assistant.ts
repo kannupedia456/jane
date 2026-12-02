@@ -9,6 +9,7 @@ export type AssistantEvent =
   | { type: 'error'; message: string }
   | { type: 'wakeWordStatus'; enabled: boolean; threshold: number; modelLoaded: boolean; error?: string }
   | { type: 'wakeWordConfidence'; value: number }
+  | { type: 'wakeWordAudioLevel'; rms: number }
 
 export type AssistantEventHandler = (event: AssistantEvent) => void
 

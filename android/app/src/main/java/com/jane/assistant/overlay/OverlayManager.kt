@@ -244,7 +244,7 @@ class OverlayManager(
         }
         val density = context.resources.displayMetrics.density
         val width = (204 * density).toInt()
-        val height = (238 * density).toInt()
+        val height = (296 * density).toInt()
         return WindowManager.LayoutParams(
             width,
             height,

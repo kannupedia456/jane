@@ -107,12 +107,17 @@ class WakeWordService : Service() {
                 }
             },
             onConfidence = { conf ->
-                // Stream the live confidence to the UI so it can be debugged on
-                // the phone without logcat.
                 statusListener?.invoke(
                     JSONObject()
                         .put("type", "wakeWordConfidence")
                         .put("value", conf.toDouble()),
+                )
+            },
+            onAudioRms = { rms ->
+                statusListener?.invoke(
+                    JSONObject()
+                        .put("type", "wakeWordAudioLevel")
+                        .put("rms", rms.toDouble()),
                 )
             },
         )
