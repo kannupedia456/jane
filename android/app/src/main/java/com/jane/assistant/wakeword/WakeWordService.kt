@@ -87,6 +87,14 @@ class WakeWordService : Service() {
             return
         }
 
+        // Self-test: feed a known all-zero input. A healthy model returns a
+        // small positive value (~0.004). 0.0 or NaN means inference is broken.
+        val selfTest = try {
+            model.selfTest()
+        } catch (e: Exception) {
+            Float.NaN
+        }
+
         val d = WakeWordDetector(
             model,
             onDetected = {
@@ -106,11 +114,16 @@ class WakeWordService : Service() {
                     }
                 }
             },
-            onConfidence = { conf ->
+            onConfidence = { sample ->
                 statusListener?.invoke(
                     JSONObject()
                         .put("type", "wakeWordConfidence")
-                        .put("value", conf.toDouble()),
+                        .put("value", sample.confidence.toDouble())
+                        .put("featureMean", sample.featureMean.toDouble())
+                        .put("featureMin", sample.featureMin.toDouble())
+                        .put("featureMax", sample.featureMax.toDouble())
+                        .put("featureStd", sample.featureStd.toDouble())
+                        .put("error", sample.error),
                 )
             },
             onAudioRms = { rms ->
@@ -143,7 +156,8 @@ class WakeWordService : Service() {
                 .put("type", "wakeWordStatus")
                 .put("enabled", true)
                 .put("threshold", WakeWordSettings.getThreshold(this).toDouble())
-                .put("modelLoaded", true),
+                .put("modelLoaded", true)
+                .put("selfTest", selfTest.toDouble()),
         )
     }
 

@@ -124,3 +124,38 @@ html:has(.overlay-widget), body:has(.overlay-widget), #root:has(.overlay-widget)
   color: #111b31;
   font-variant-numeric: tabular-nums;
 }
+
+.overlay-selftest {
+  margin: 0 0 6px;
+  color: #69748a;
+  font: 500 10px/1.25 Inter, sans-serif;
+  text-align: center;
+}
+
+.overlay-selftest strong.ok {
+  color: #1a9e5c;
+}
+
+.overlay-selftest strong.bad {
+  color: #d64545;
+}
+
+.overlay-features {
+  margin: 6px 0 0;
+  color: #69748a;
+  font: 500 10px/1.2 Inter, sans-serif;
+  text-align: center;
+}
+
+.overlay-features strong {
+  color: #111b31;
+  font-variant-numeric: tabular-nums;
+}
+
+.overlay-inference-error {
+  margin: 6px 0 0;
+  color: #d64545;
+  font: 600 10px/1.25 Inter, sans-serif;
+  text-align: center;
+  overflow-wrap: anywhere;
+}

@@ -3,7 +3,18 @@ import { useAssistantState } from '../hooks/useAssistantState'
 import './overlay-widget.css'
 
 export function OverlayWidget() {
-  const { state, audioLevel, error, partialTranscript, wakeConfidence, wakeAudioRms, toggleListening } = useAssistantState()
+  const {
+    state,
+    audioLevel,
+    error,
+    partialTranscript,
+    wakeConfidence,
+    wakeAudioRms,
+    wakeFeatures,
+    wakeSelfTest,
+    wakeInferenceError,
+    toggleListening,
+  } = useAssistantState()
   const status = state === 'listening' ? 'Listening…' : state === 'thinking' ? 'Thinking…' : 'Speaking…'
   const compactError = error?.includes('No speech detected') ? 'Didn’t catch that. Tap to try again.' : error
 
@@ -15,6 +26,15 @@ export function OverlayWidget() {
         </div>
         <p className="overlay-status" aria-live="polite">{compactError ?? partialTranscript ?? status}</p>
         <div className="overlay-diagnostics" aria-live="polite">
+          {typeof wakeSelfTest === 'number' ? (
+            <p className="overlay-selftest">
+              Self-test (zero input):{' '}
+              <strong className={wakeSelfTest > 0 ? 'ok' : 'bad'}>
+                {Number.isFinite(wakeSelfTest) ? wakeSelfTest.toFixed(6) : 'NaN'}
+              </strong>
+              {wakeSelfTest > 0 ? ' — inference OK' : ' — inference BROKEN (0/NaN)'}
+            </p>
+          ) : null}
           <div className="overlay-confidence" aria-label="Hey Nova confidence">
             <span className="overlay-confidence-label">Hey Nova</span>
             <div className="overlay-confidence-bar">
@@ -30,6 +50,16 @@ export function OverlayWidget() {
           <p className="overlay-audio-level">
             Mic RMS <strong>{wakeAudioRms === null ? 'waiting for audio' : wakeAudioRms.toFixed(5)}</strong>
           </p>
+          {wakeFeatures ? (
+            <p className="overlay-features">
+              Feat mean <strong>{wakeFeatures.mean.toFixed(2)}</strong> · min{' '}
+              <strong>{wakeFeatures.min.toFixed(2)}</strong> · max{' '}
+              <strong>{wakeFeatures.max.toFixed(2)}</strong>
+            </p>
+          ) : null}
+          {wakeInferenceError ? (
+            <p className="overlay-inference-error">Inference error: {wakeInferenceError}</p>
+          ) : null}
         </div>
       </section>
     </main>

@@ -72,6 +72,9 @@ export function useAssistantState() {
   const [partialTranscript, setPartialTranscript] = useState<string | null>(null)
   const [wakeConfidence, setWakeConfidence] = useState<number | null>(null)
   const [wakeAudioRms, setWakeAudioRms] = useState<number | null>(null)
+  const [wakeFeatures, setWakeFeatures] = useState<{ mean: number; min: number; max: number } | null>(null)
+  const [wakeSelfTest, setWakeSelfTest] = useState<number | null>(null)
+  const [wakeInferenceError, setWakeInferenceError] = useState<string | null>(null)
 
   const stateRef = useRef<AssistantState>('listening')
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null)
@@ -376,6 +379,16 @@ export function useAssistantState() {
       } else if (event.type === 'response') applyState('speaking', false)
       else if (event.type === 'wakeWordConfidence') {
         setWakeConfidence(Number.isFinite(event.value) ? Math.max(0, Math.min(1, event.value)) : 0)
+        setWakeInferenceError(event.error ?? null)
+        if (typeof event.featureMean === 'number') {
+          setWakeFeatures({
+            mean: event.featureMean,
+            min: event.featureMin ?? 0,
+            max: event.featureMax ?? 0,
+          })
+        }
+      } else if (event.type === 'wakeWordStatus') {
+        if (typeof event.selfTest === 'number') setWakeSelfTest(event.selfTest)
       } else if (event.type === 'wakeWordAudioLevel') {
         setWakeAudioRms(Number.isFinite(event.rms) ? Math.max(0, event.rms) : 0)
       } else if (event.type === 'error') {
@@ -398,5 +411,5 @@ export function useAssistantState() {
     }
   }, [applyState, clearTimers, clearStopFallback, releaseRecognition])
 
-  return { state, audioLevel, error, partialTranscript, wakeConfidence, wakeAudioRms, toggleListening, setMockState }
+  return { state, audioLevel, error, partialTranscript, wakeConfidence, wakeAudioRms, wakeFeatures, wakeSelfTest, wakeInferenceError, toggleListening, setMockState }
 }

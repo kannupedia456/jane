@@ -31,9 +31,7 @@ class WakeWordModel private constructor(
         return try {
             val result = session.run(mapOf(inputName to inputTensor))
             try {
-                val value = result.get(outputName) as? OnnxTensor ?: return 0f
-                val fb = value.floatBuffer
-                if (fb.remaining() > 0) fb.get() else 0f
+                readOutput(result)
             } finally {
                 result.close()
             }
@@ -41,6 +39,34 @@ class WakeWordModel private constructor(
             inputTensor.close()
         }
     }
+
+    /**
+     * Reads the single tensor output of the model. Throws a descriptive
+     * exception instead of silently returning 0 when the output cannot be
+     * read, so a broken inference surface is visible rather than hidden.
+     */
+    private fun readOutput(result: OrtSession.Result): Float {
+        val value = result.get(outputName)
+            ?: throw IllegalStateException("Model output '$outputName' not found in result")
+        val tensor = value as? OnnxTensor
+            ?: throw IllegalStateException("Model output '$outputName' is not a tensor (${value.javaClass.simpleName})")
+        val fb = tensor.floatBuffer
+        if (fb.remaining() < 1) {
+            throw IllegalStateException("Model output buffer is empty")
+        }
+        val v = fb.get()
+        if (v.isNaN() || v.isInfinite()) {
+            throw IllegalStateException("Model output is not finite: $v")
+        }
+        return v
+    }
+
+    /**
+     * Self-test: feed a known all-zero input and return the raw output.
+     * A healthy model returns a small positive value (~0.004 for this
+     * architecture); 0.0 or NaN indicates broken inference.
+     */
+    fun selfTest(): Float = predict(FloatArray(FRAMES * FEATURES))
 
     fun close() {
         runCatching { session.close() }

@@ -3,6 +3,16 @@ package com.jane.assistant.wakeword
 import android.util.Log
 import java.util.concurrent.atomic.AtomicBoolean
 
+/** A single inference result plus the feature statistics that produced it. */
+data class ConfidenceSample(
+    val confidence: Float,
+    val featureMean: Float,
+    val featureMin: Float,
+    val featureMax: Float,
+    val featureStd: Float,
+    val error: String?,
+)
+
 /**
  * Continuously evaluates microphone audio against the "Hey Nova" model.
  *
@@ -21,7 +31,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 class WakeWordDetector(
     private val model: WakeWordModel,
     private val onDetected: () -> Unit,
-    private val onConfidence: (Float) -> Unit = {},
+    private val onConfidence: (ConfidenceSample) -> Unit = {},
     private val onAudioRms: (Float) -> Unit = {},
 ) {
     private val mel = MelFilterbank(AudioCapture.SAMPLE_RATE, N_FFT, N_MELS)
@@ -143,8 +153,23 @@ class WakeWordDetector(
             idx += frame.size
         }
 
-        val confidence = model.predict(features)
-        onConfidence(confidence)
+        val confidence = try {
+            model.predict(features)
+        } catch (e: Exception) {
+            Log.e(TAG, "Inference failed: ${e.message}")
+            onConfidence(ConfidenceSample(Float.NaN, 0f, 0f, 0f, 0f, e.message))
+            return
+        }
+        var fMean = 0f
+        var fMin = Float.MAX_VALUE
+        var fMax = -Float.MAX_VALUE
+        for (f in features) {
+            fMean += f
+            if (f < fMin) fMin = f
+            if (f > fMax) fMax = f
+        }
+        fMean /= features.size
+        onConfidence(ConfidenceSample(confidence, fMean, fMin, fMax, 0f, null))
 
         // Diagnostics: log any non-trivial confidence so we can see whether the
         // model is producing any signal at all for the user's voice.
