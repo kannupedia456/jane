@@ -130,16 +130,30 @@ class WakeWordDetector(
 
     private fun addRaw(samples: ShortArray) {
         for (s in samples) rawSamples.add(s)
-        if (rawSamples.size > RAW_BUFFER_MAX) {
-            val excess = rawSamples.size - RAW_BUFFER_MAX
+    }
+
+    /**
+     * After a batch is processed, keep only the trailing 480-sample overlap.
+     * This is exactly the window the next batch's mel computation needs, so we
+     * never silently truncate audio required for inference while still bounding
+     * memory (matches the reference, which reads raw_data_buffer[-n-480:]).
+     */
+    private fun trimRawToOverlap() {
+        if (rawSamples.size > MEL_OVERLAP_SAMPLES) {
+            val excess = rawSamples.size - MEL_OVERLAP_SAMPLES
             rawSamples.subList(0, excess).clear()
         }
     }
 
     private fun lastRawSamples(n: Int): FloatArray {
-        // The melspectrogram model accepts a variable-length input, so return
-        // exactly what is available (fewer than n on the very first chunk).
+        // In steady state the raw buffer always holds at least n samples (the
+        // retained 480 overlap + accumulated chunks). Only the very first batch
+        // can be short because there is no prior audio yet — that is expected
+        // warmup, not truncation. Anything else is a bug worth surfacing.
         val avail = minOf(n, rawSamples.size)
+        if (avail < n && accumulatedSamples > 0) {
+            Log.w(TAG, "Raw buffer short: have ${rawSamples.size}, need $n")
+        }
         val start = rawSamples.size - avail
         val out = FloatArray(avail)
         for (i in 0 until avail) {
@@ -226,6 +240,8 @@ class WakeWordDetector(
                 i--
             }
             accumulatedSamples = 0
+            // Retain only the 480-sample overlap needed for the next mel window.
+            trimRawToOverlap()
         }
 
         if (featureBuffer.size > FEATURE_BUFFER_MAX) {
@@ -354,9 +370,6 @@ class WakeWordDetector(
 
         /** Reference embedding buffer cap. */
         const val FEATURE_BUFFER_MAX = 120
-
-        /** Keep at most this many raw samples (enough for overlap + chunk). */
-        private const val RAW_BUFFER_MAX = 2048
 
         const val DEFAULT_THRESHOLD = 0.5f
 
