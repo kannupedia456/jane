@@ -97,13 +97,12 @@ class WebViewBridge(
         webView.post {
             // The overlay may have been torn down while this runnable was
             // queued; touching a destroyed WebView throws and would crash the
-            // app, so guard both cases.
-            if (webView.isDestroyed) return@post
+            // app, so guard the call.
             try {
                 val script = "window.receiveFromAndroid(${JSONObject.quote(event.toString())})"
                 webView.evaluateJavascript(script, null)
             } catch (_: Exception) {
-                // WebView was destroyed between the check and the call.
+                // WebView was destroyed; drop the event.
             }
         }
     }
