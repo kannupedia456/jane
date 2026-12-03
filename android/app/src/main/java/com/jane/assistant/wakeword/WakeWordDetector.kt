@@ -150,15 +150,21 @@ class WakeWordDetector(
 
     private fun onSamples(samples: ShortArray) {
         if (!running.get() || paused) return
-        if (samples.isNotEmpty()) {
-            var sumSquares = 0.0
-            for (s in samples) {
-                val norm = s.toDouble() / 32768.0
-                sumSquares += norm * norm
+        try {
+            if (samples.isNotEmpty()) {
+                var sumSquares = 0.0
+                for (s in samples) {
+                    val norm = s.toDouble() / 32768.0
+                    sumSquares += norm * norm
+                }
+                onAudioRms(kotlin.math.sqrt(sumSquares / samples.size).toFloat())
             }
-            onAudioRms(kotlin.math.sqrt(sumSquares / samples.size).toFloat())
+            stream(samples)
+        } catch (e: Exception) {
+            // Keep the audio thread alive: an unexpected processing error must
+            // not crash the process. The next chunk will continue normally.
+            Log.e(TAG, "Processing error: ${e.message}")
         }
-        stream(samples)
     }
 
     /**

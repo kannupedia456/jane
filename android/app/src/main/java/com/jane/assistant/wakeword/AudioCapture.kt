@@ -69,9 +69,16 @@ class AudioCapture(
         thread = Thread({
             val buf = ShortArray(minBuf * 2)
             while (running.get()) {
-                val read = rec.read(buf, 0, buf.size)
-                if (read > 0) {
-                    onSamples(buf.copyOf(read))
+                try {
+                    val read = rec.read(buf, 0, buf.size)
+                    if (read > 0) {
+                        onSamples(buf.copyOf(read))
+                    }
+                } catch (e: Exception) {
+                    // Never let an audio/processing error escape this thread:
+                    // an uncaught exception on a background thread crashes the
+                    // whole process. Log and keep the loop alive.
+                    android.util.Log.e("JaneAudioCapture", "Capture loop error: ${e.message}")
                 }
             }
         }, "JaneWakeWordAudio").apply { start() }

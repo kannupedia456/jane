@@ -95,8 +95,16 @@ class WebViewBridge(
     /** Push a structured event into React. Safe to call from any thread. */
     fun sendEvent(event: JSONObject) {
         webView.post {
-            val script = "window.receiveFromAndroid(${JSONObject.quote(event.toString())})"
-            webView.evaluateJavascript(script, null)
+            // The overlay may have been torn down while this runnable was
+            // queued; touching a destroyed WebView throws and would crash the
+            // app, so guard both cases.
+            if (webView.isDestroyed) return@post
+            try {
+                val script = "window.receiveFromAndroid(${JSONObject.quote(event.toString())})"
+                webView.evaluateJavascript(script, null)
+            } catch (_: Exception) {
+                // WebView was destroyed between the check and the call.
+            }
         }
     }
 

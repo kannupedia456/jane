@@ -213,6 +213,13 @@ class OverlayManager(
     }
 
     fun remove() {
+        // Detach wake-word listeners FIRST so the audio thread can no longer
+        // push events into this WebView while we are tearing it down. Otherwise
+        // an in-flight confidence event hits a destroyed WebView and crashes.
+        WakeWordService.detectionListener = null
+        WakeWordService.statusListener = null
+        WakeWordService.stop(context)
+        bridge = null
         overlayWebView?.let { webView ->
             runCatching {
                 webView.stopLoading()
@@ -224,11 +231,6 @@ class OverlayManager(
             runCatching { windowManager.removeView(view) }
             overlayView = null
         }
-        bridge = null
-        // Stop wake-word detection and detach its listeners.
-        WakeWordService.detectionListener = null
-        WakeWordService.statusListener = null
-        WakeWordService.stop(context)
         speechManager?.release()
         speechManager = null
         speechOutput?.release()

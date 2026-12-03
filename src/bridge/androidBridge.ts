@@ -24,7 +24,13 @@ export function subscribeToAssistantEvents(handler: AssistantEventHandler) {
 }
 
 export function receiveFromAndroid(event: AssistantEvent) {
-  listeners.forEach((listener) => listener(event))
+  listeners.forEach((listener) => {
+    try {
+      listener(event)
+    } catch {
+      // A single bad listener must never bring down the page.
+    }
+  })
 }
 
 export function setMockState(state: AssistantState) {

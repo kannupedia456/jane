@@ -27,6 +27,7 @@ import org.json.JSONObject
 class WakeWordService : Service() {
 
     private var detector: WakeWordDetector? = null
+    private var lastConfidenceSentMs = 0L
 
     override fun onCreate() {
         super.onCreate()
@@ -143,29 +144,40 @@ class WakeWordService : Service() {
                 }
             },
             onConfidence = { sample ->
-                statusListener?.invoke(
-                    JSONObject()
-                        .put("type", "wakeWordConfidence")
-                        .put("value", sample.confidence.toDouble())
-                        .put("featureMean", sample.featureMean.toDouble())
-                        .put("featureMin", sample.featureMin.toDouble())
-                        .put("featureMax", sample.featureMax.toDouble())
-                        .put("featureStd", sample.featureStd.toDouble())
-                        .put("melMean", sample.melMean.toDouble())
-                        .put("melMin", sample.melMin.toDouble())
-                        .put("melMax", sample.melMax.toDouble())
-                        .put("embMean", sample.embMean.toDouble())
-                        .put("embMin", sample.embMin.toDouble())
-                        .put("embMax", sample.embMax.toDouble())
-                        .put("error", sample.error),
-                )
+                // Throttle UI updates: the detector produces a confidence every
+                // ~80 ms, and posting all of them to the WebView floods the main
+                // thread (ANR/jank). Update the UI at most ~10x/sec.
+                val now = System.currentTimeMillis()
+                if (now - lastConfidenceSentMs >= CONFIDENCE_THROTTLE_MS) {
+                    lastConfidenceSentMs = now
+                    statusListener?.invoke(
+                        JSONObject()
+                            .put("type", "wakeWordConfidence")
+                            .put("value", sample.confidence.toDouble())
+                            .put("featureMean", sample.featureMean.toDouble())
+                            .put("featureMin", sample.featureMin.toDouble())
+                            .put("featureMax", sample.featureMax.toDouble())
+                            .put("featureStd", sample.featureStd.toDouble())
+                            .put("melMean", sample.melMean.toDouble())
+                            .put("melMin", sample.melMin.toDouble())
+                            .put("melMax", sample.melMax.toDouble())
+                            .put("embMean", sample.embMean.toDouble())
+                            .put("embMin", sample.embMin.toDouble())
+                            .put("embMax", sample.embMax.toDouble())
+                            .put("error", sample.error),
+                    )
+                }
             },
             onAudioRms = { rms ->
-                statusListener?.invoke(
-                    JSONObject()
-                        .put("type", "wakeWordAudioLevel")
-                        .put("rms", rms.toDouble()),
-                )
+                val now = System.currentTimeMillis()
+                if (now - lastConfidenceSentMs >= CONFIDENCE_THROTTLE_MS) {
+                    lastConfidenceSentMs = now
+                    statusListener?.invoke(
+                        JSONObject()
+                            .put("type", "wakeWordAudioLevel")
+                            .put("rms", rms.toDouble()),
+                    )
+                }
             },
         )
         d.setThreshold(WakeWordSettings.getThreshold(this))
@@ -263,6 +275,9 @@ class WakeWordService : Service() {
         private const val CHANNEL_ID = "jane_wakeword"
         private const val NOTIFICATION_ID = 1002
 
+        /** Minimum interval between confidence UI updates (ms). */
+        private const val CONFIDENCE_THROTTLE_MS = 100L
+
         /** Set by the overlay to receive detections (posts to main thread). */
         @Volatile var detectionListener: (() -> Unit)? = null
 
@@ -274,10 +289,17 @@ class WakeWordService : Service() {
 
         fun start(context: Context) {
             val intent = Intent(context, WakeWordService::class.java)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
-            } else {
-                context.startService(intent)
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(intent)
+                } else {
+                    context.startService(intent)
+                }
+            } catch (e: Exception) {
+                // ForegroundServiceStartNotAllowedException (Android 12+) or a
+                // SecurityException must never crash the app when invoked from
+                // the background.
+                android.util.Log.w("JaneWakeWord", "start() failed: ${e.message}")
             }
         }
 
@@ -289,10 +311,14 @@ class WakeWordService : Service() {
             val intent = Intent(context, WakeWordService::class.java)
                 .setAction(ACTION_SET_ENABLED)
                 .putExtra(EXTRA_ENABLED, enabled)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
-            } else {
-                context.startService(intent)
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(intent)
+                } else {
+                    context.startService(intent)
+                }
+            } catch (e: Exception) {
+                android.util.Log.w("JaneWakeWord", "setEnabled() failed: ${e.message}")
             }
         }
 
@@ -300,10 +326,14 @@ class WakeWordService : Service() {
             val intent = Intent(context, WakeWordService::class.java)
                 .setAction(ACTION_SET_THRESHOLD)
                 .putExtra(EXTRA_THRESHOLD, threshold)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
-            } else {
-                context.startService(intent)
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(intent)
+                } else {
+                    context.startService(intent)
+                }
+            } catch (e: Exception) {
+                android.util.Log.w("JaneWakeWord", "setThreshold() failed: ${e.message}")
             }
         }
 
