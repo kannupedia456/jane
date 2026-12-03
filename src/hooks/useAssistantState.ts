@@ -73,6 +73,8 @@ export function useAssistantState() {
   const [wakeConfidence, setWakeConfidence] = useState<number | null>(null)
   const [wakeAudioRms, setWakeAudioRms] = useState<number | null>(null)
   const [wakeFeatures, setWakeFeatures] = useState<{ mean: number; min: number; max: number } | null>(null)
+  const [wakeMel, setWakeMel] = useState<{ mean: number; min: number; max: number } | null>(null)
+  const [wakeEmb, setWakeEmb] = useState<{ mean: number; min: number; max: number } | null>(null)
   const [wakeSelfTest, setWakeSelfTest] = useState<number | null>(null)
   const [wakeInferenceError, setWakeInferenceError] = useState<string | null>(null)
 
@@ -387,6 +389,12 @@ export function useAssistantState() {
             max: event.featureMax ?? 0,
           })
         }
+        if (typeof event.melMean === 'number') {
+          setWakeMel({ mean: event.melMean, min: event.melMin ?? 0, max: event.melMax ?? 0 })
+        }
+        if (typeof event.embMean === 'number') {
+          setWakeEmb({ mean: event.embMean, min: event.embMin ?? 0, max: event.embMax ?? 0 })
+        }
       } else if (event.type === 'wakeWordStatus') {
         if (typeof event.selfTest === 'number') setWakeSelfTest(event.selfTest)
       } else if (event.type === 'wakeWordAudioLevel') {
@@ -411,5 +419,5 @@ export function useAssistantState() {
     }
   }, [applyState, clearTimers, clearStopFallback, releaseRecognition])
 
-  return { state, audioLevel, error, partialTranscript, wakeConfidence, wakeAudioRms, wakeFeatures, wakeSelfTest, wakeInferenceError, toggleListening, setMockState }
+  return { state, audioLevel, error, partialTranscript, wakeConfidence, wakeAudioRms, wakeFeatures, wakeMel, wakeEmb, wakeSelfTest, wakeInferenceError, toggleListening, setMockState }
 }

@@ -7,15 +7,18 @@ import android.content.Context
 import java.nio.FloatBuffer
 
 /**
- * Loads the "Hey Nova" ONNX classifier and runs inference.
+ * Loads the "Hey Nova" ONNX wake-word classifier and runs inference.
+ *
+ * This is the final stage of the OpenWakeWord pipeline. Its input is a window
+ * of audio embeddings produced by the upstream embedding model (Google
+ * speech_embedding), NOT raw log-mel features.
  *
  * Model contract (verified from the graph):
- *  - input:  [1, 16, 96]  (batch, frames, features) — 16 log-mel frames of
- *            96 bins each.
+ *  - input:  [1, 16, 96]  (batch, frames, features) — 16 × 96-dim embeddings.
  *  - output: [1, 1]        sigmoid confidence in [0, 1].
  *
  * The model is a small MLP (Gemm + LayerNorm + ReLU + Sigmoid) with no hidden
- * state, so inference is stateless and cheap enough to run per frame.
+ * state, so inference is stateless and cheap enough to run per chunk.
  */
 class WakeWordModel private constructor(
     private val env: OrtEnvironment,

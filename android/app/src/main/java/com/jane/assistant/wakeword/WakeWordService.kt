@@ -74,7 +74,32 @@ class WakeWordService : Service() {
     private fun ensureDetector() {
         if (detector != null) return
 
-        val model = try {
+        // Load the three-model OpenWakeWord pipeline.
+        val melModel = try {
+            MelspectrogramModel.load(this)
+        } catch (e: Exception) {
+            statusListener?.invoke(
+                JSONObject()
+                    .put("type", "wakeWordStatus")
+                    .put("enabled", true)
+                    .put("modelLoaded", false)
+                    .put("error", e.message ?: "Failed to load melspectrogram model."),
+            )
+            return
+        }
+        val embeddingModel = try {
+            EmbeddingModel.load(this)
+        } catch (e: Exception) {
+            statusListener?.invoke(
+                JSONObject()
+                    .put("type", "wakeWordStatus")
+                    .put("enabled", true)
+                    .put("modelLoaded", false)
+                    .put("error", e.message ?: "Failed to load embedding model."),
+            )
+            return
+        }
+        val classifier = try {
             WakeWordModel.load(this)
         } catch (e: Exception) {
             statusListener?.invoke(
@@ -82,21 +107,24 @@ class WakeWordService : Service() {
                     .put("type", "wakeWordStatus")
                     .put("enabled", true)
                     .put("modelLoaded", false)
-                    .put("error", e.message ?: "Failed to load wake-word model."),
+                    .put("error", e.message ?: "Failed to load wake-word classifier."),
             )
             return
         }
 
-        // Self-test: feed a known all-zero input. A healthy model returns a
-        // small positive value (~0.004). 0.0 or NaN means inference is broken.
+        // Self-test: feed a known all-zero embedding window. A healthy classifier
+        // returns a small positive value (~0.004). 0.0 or NaN means inference is
+        // broken.
         val selfTest = try {
-            model.selfTest()
+            classifier.selfTest()
         } catch (e: Exception) {
             Float.NaN
         }
 
         val d = WakeWordDetector(
-            model,
+            melModel,
+            embeddingModel,
+            classifier,
             onDetected = {
                 val listener = detectionListener
                 if (listener != null) {
@@ -123,6 +151,12 @@ class WakeWordService : Service() {
                         .put("featureMin", sample.featureMin.toDouble())
                         .put("featureMax", sample.featureMax.toDouble())
                         .put("featureStd", sample.featureStd.toDouble())
+                        .put("melMean", sample.melMean.toDouble())
+                        .put("melMin", sample.melMin.toDouble())
+                        .put("melMax", sample.melMax.toDouble())
+                        .put("embMean", sample.embMean.toDouble())
+                        .put("embMin", sample.embMin.toDouble())
+                        .put("embMax", sample.embMax.toDouble())
                         .put("error", sample.error),
                 )
             },

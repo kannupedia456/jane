@@ -11,6 +11,8 @@ export function OverlayWidget() {
     wakeConfidence,
     wakeAudioRms,
     wakeFeatures,
+    wakeMel,
+    wakeEmb,
     wakeSelfTest,
     wakeInferenceError,
     toggleListening,
@@ -50,6 +52,20 @@ export function OverlayWidget() {
           <p className="overlay-audio-level">
             Mic RMS <strong>{wakeAudioRms === null ? 'waiting for audio' : wakeAudioRms.toFixed(5)}</strong>
           </p>
+          {wakeMel ? (
+            <p className="overlay-features">
+              Mel mean <strong>{wakeMel.mean.toFixed(2)}</strong> · min{' '}
+              <strong>{wakeMel.min.toFixed(2)}</strong> · max{' '}
+              <strong>{wakeMel.max.toFixed(2)}</strong>
+            </p>
+          ) : null}
+          {wakeEmb ? (
+            <p className="overlay-features">
+              Emb mean <strong>{wakeEmb.mean.toFixed(3)}</strong> · min{' '}
+              <strong>{wakeEmb.min.toFixed(3)}</strong> · max{' '}
+              <strong>{wakeEmb.max.toFixed(3)}</strong>
+            </p>
+          ) : null}
           {wakeFeatures ? (
             <p className="overlay-features">
               Feat mean <strong>{wakeFeatures.mean.toFixed(2)}</strong> · min{' '}

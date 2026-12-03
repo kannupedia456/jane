@@ -11,41 +11,52 @@ data class ConfidenceSample(
     val featureMax: Float,
     val featureStd: Float,
     val error: String?,
+    val melMean: Float = 0f,
+    val melMin: Float = 0f,
+    val melMax: Float = 0f,
+    val embMean: Float = 0f,
+    val embMin: Float = 0f,
+    val embMax: Float = 0f,
 )
 
 /**
- * Continuously evaluates microphone audio against the "Hey Nova" model.
+ * Continuously evaluates microphone audio against the "Hey Nova" wake-word
+ * model, using the complete OpenWakeWord feature pipeline:
  *
- * Pipeline:
- *   PCM → log-mel (96 bins) → sliding window of 16 frames → ONNX classifier
- *   → sigmoid confidence → threshold + consecutive confirmation → [onDetected].
+ *   PCM 16 kHz int16
+ *     → melspectrogram model (STFT kernel=512, stride=160, 32 mels,
+ *       transform spec/10+2)
+ *     → embedding model (Google speech_embedding CNN): 76-frame mel window
+ *       → 96-dim embedding
+ *     → stream of embeddings (one per 80 ms chunk)
+ *     → last 16 embeddings [1,16,96] → classifier → sigmoid confidence
+ *     → threshold + consecutive confirmation → [onDetected].
+ *
+ * This mirrors the reference streaming state machine in openwakeword/utils.py
+ * (`_streaming_features`): raw samples are accumulated in 1280-sample (80 ms)
+ * chunks with a 480-sample overlap before mel computation, and one embedding is
+ * produced per chunk from the trailing 76-frame mel window.
  *
  * The detector is single-threaded: audio arrives on the capture thread, so all
  * state is touched from one thread. [pause]/[resume] are called from the main
  * thread while capture is stopped, which is safe.
- *
- * Temporal window: 16 frames × HOP_SAMPLES (64 ms) ≈ 1.02 s, so a full
- * "Hey Nova" utterance fits inside a single window. Frames overlap 50%
- * (N_FFT = 2 × HOP_SAMPLES).
  */
 class WakeWordDetector(
-    private val model: WakeWordModel,
+    private val melModel: MelspectrogramModel,
+    private val embeddingModel: EmbeddingModel,
+    private val classifier: WakeWordModel,
     private val onDetected: () -> Unit,
     private val onConfidence: (ConfidenceSample) -> Unit = {},
     private val onAudioRms: (Float) -> Unit = {},
 ) {
-    private val mel = MelFilterbank(AudioCapture.SAMPLE_RATE, N_FFT, N_MELS)
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
-    /** Ring buffer of the last N_FFT samples (chronological order via writeIdx). */
-    private val ring = FloatArray(N_FFT)
-    private var writeIdx = 0
-
-    /** Accumulates HOP_SAMPLES before advancing the window by one frame. */
-    private val hopBuf = FloatArray(HOP_SAMPLES)
-    private var hopCount = 0
-
-    private val pendingFrames = ArrayDeque<FloatArray>()
+    // --- Reference streaming state ---
+    private val rawSamples = ArrayList<Short>()
+    private var accumulatedSamples = 0
+    private var remainder = shortArrayOf()
+    private val melBuffer = ArrayList<FloatArray>()
+    private val featureBuffer = ArrayList<FloatArray>()
 
     private val running = AtomicBoolean(false)
     @Volatile private var paused = false
@@ -55,13 +66,18 @@ class WakeWordDetector(
 
     private val audio = AudioCapture { samples -> onSamples(samples) }
 
+    init {
+        // Warmup: the reference initializes the mel buffer to 76 frames of ones
+        // so the first real window has enough context.
+        repeat(EmbeddingModel.WINDOW_FRAMES) {
+            melBuffer.add(FloatArray(MelspectrogramModel.MEL_BINS) { 1f })
+        }
+    }
+
     fun start(): Boolean {
         if (!running.compareAndSet(false, true)) return true
         paused = false
-        hopCount = 0
-        writeIdx = 0
-        ring.fill(0f)
-        pendingFrames.clear()
+        resetBuffers()
         consecutiveHit = 0
         val started = audio.start()
         if (!started) running.set(false)
@@ -71,7 +87,6 @@ class WakeWordDetector(
     fun stop() {
         if (!running.compareAndSet(true, false)) return
         audio.stop()
-        pendingFrames.clear()
     }
 
     /** Pause detection and release the microphone (e.g. during a speech session). */
@@ -84,10 +99,7 @@ class WakeWordDetector(
     fun resume() {
         paused = false
         consecutiveHit = 0
-        hopCount = 0
-        writeIdx = 0
-        ring.fill(0f)
-        pendingFrames.clear()
+        resetBuffers()
         if (running.get()) {
             audio.start()
         }
@@ -97,48 +109,143 @@ class WakeWordDetector(
         threshold = value.coerceIn(0f, 1f)
     }
 
-    /** Release the model and stop capture. Called once when the service dies. */
+    /** Release the models and stop capture. Called once when the service dies. */
     fun close() {
         stop()
-        model.close()
+        melModel.close()
+        embeddingModel.close()
+        classifier.close()
     }
 
-    private fun onSamples(samples: FloatArray) {
+    private fun resetBuffers() {
+        rawSamples.clear()
+        accumulatedSamples = 0
+        remainder = shortArrayOf()
+        melBuffer.clear()
+        featureBuffer.clear()
+        repeat(EmbeddingModel.WINDOW_FRAMES) {
+            melBuffer.add(FloatArray(MelspectrogramModel.MEL_BINS) { 1f })
+        }
+    }
+
+    private fun addRaw(samples: ShortArray) {
+        for (s in samples) rawSamples.add(s)
+        if (rawSamples.size > RAW_BUFFER_MAX) {
+            val excess = rawSamples.size - RAW_BUFFER_MAX
+            rawSamples.subList(0, excess).clear()
+        }
+    }
+
+    private fun lastRawSamples(n: Int): FloatArray {
+        // The melspectrogram model accepts a variable-length input, so return
+        // exactly what is available (fewer than n on the very first chunk).
+        val avail = minOf(n, rawSamples.size)
+        val start = rawSamples.size - avail
+        val out = FloatArray(avail)
+        for (i in 0 until avail) {
+            out[i] = rawSamples[start + i].toFloat()
+        }
+        return out
+    }
+
+    private fun onSamples(samples: ShortArray) {
         if (!running.get() || paused) return
         if (samples.isNotEmpty()) {
             var sumSquares = 0.0
-            for (sample in samples) sumSquares += sample.toDouble() * sample
+            for (s in samples) {
+                val norm = s.toDouble() / 32768.0
+                sumSquares += norm * norm
+            }
             onAudioRms(kotlin.math.sqrt(sumSquares / samples.size).toFloat())
         }
-        for (s in samples) {
-            hopBuf[hopCount++] = s
-            if (hopCount == HOP_SAMPLES) {
-                hopCount = 0
-                advanceWindow()
+        stream(samples)
+    }
+
+    /**
+     * The reference `_streaming_features`: chunk raw audio into 1280-sample
+     * (80 ms) blocks, compute mel spectrograms, then embeddings.
+     */
+    private fun stream(x: ShortArray) {
+        var combined = x
+        if (remainder.isNotEmpty()) {
+            combined = ShortArray(remainder.size + x.size) { i ->
+                if (i < remainder.size) remainder[i] else x[i - remainder.size]
             }
+            remainder = shortArrayOf()
+        }
+
+        val total = accumulatedSamples + combined.size
+        if (total >= CHUNK_SAMPLES) {
+            val rem = total % CHUNK_SAMPLES
+            if (rem != 0) {
+                val evenLen = combined.size - rem
+                addRaw(combined.copyOf(evenLen))
+                accumulatedSamples += evenLen
+                remainder = combined.copyOfRange(evenLen, combined.size)
+            } else {
+                addRaw(combined)
+                accumulatedSamples += combined.size
+            }
+        } else {
+            addRaw(combined)
+            accumulatedSamples += combined.size
+        }
+
+        if (accumulatedSamples >= CHUNK_SAMPLES && accumulatedSamples % CHUNK_SAMPLES == 0) {
+            computeMelspectrogram(accumulatedSamples)
+
+            val numChunks = accumulatedSamples / CHUNK_SAMPLES
+            var i = numChunks - 1
+            while (i >= 0) {
+                val endOffset = MEL_FRAMES_PER_CHUNK * i
+                val start = melBuffer.size - EmbeddingModel.WINDOW_FRAMES - endOffset
+                val end = melBuffer.size - endOffset
+                if (start >= 0 && end - start == EmbeddingModel.WINDOW_FRAMES) {
+                    val patch = FloatArray(EmbeddingModel.WINDOW_FRAMES * MelspectrogramModel.MEL_BINS)
+                    var p = 0
+                    for (fr in start until end) {
+                        val frame = melBuffer[fr]
+                        System.arraycopy(frame, 0, patch, p, frame.size)
+                        p += frame.size
+                    }
+                    val emb = try {
+                        embeddingModel.predict(patch)
+                    } catch (e: Exception) {
+                        Log.e(TAG, "Embedding inference failed: ${e.message}")
+                        onConfidence(ConfidenceSample(Float.NaN, 0f, 0f, 0f, 0f, e.message))
+                        return
+                    }
+                    featureBuffer.add(emb)
+                }
+                i--
+            }
+            accumulatedSamples = 0
+        }
+
+        if (featureBuffer.size > FEATURE_BUFFER_MAX) {
+            val excess = featureBuffer.size - FEATURE_BUFFER_MAX
+            featureBuffer.subList(0, excess).clear()
+        }
+
+        if (featureBuffer.size >= WakeWordModel.FRAMES) {
+            evaluate()
         }
     }
 
-    private fun advanceWindow() {
-        // Write HOP_SAMPLES new samples into the ring buffer.
-        for (i in 0 until HOP_SAMPLES) {
-            ring[writeIdx] = hopBuf[i]
-            writeIdx = (writeIdx + 1) % N_FFT
+    private fun computeMelspectrogram(nSamples: Int) {
+        val need = nSamples + MEL_OVERLAP_SAMPLES
+        val samples = lastRawSamples(need)
+        val frames = try {
+            melModel.predict(samples)
+        } catch (e: Exception) {
+            Log.e(TAG, "Melspectrogram inference failed: ${e.message}")
+            onConfidence(ConfidenceSample(Float.NaN, 0f, 0f, 0f, 0f, e.message))
+            return
         }
-
-        // Snapshot the last N_FFT samples in chronological order.
-        val win = FloatArray(N_FFT)
-        for (i in 0 until N_FFT) {
-            win[i] = ring[(writeIdx + i) % N_FFT]
-        }
-
-        val magnitude = RealFft.magnitudeSpectrum(win)
-        pendingFrames.addLast(mel.frameFeatures(magnitude))
-        if (pendingFrames.size > WakeWordModel.FRAMES) {
-            pendingFrames.removeFirst()
-        }
-        if (pendingFrames.size == WakeWordModel.FRAMES) {
-            evaluate()
+        for (f in frames) melBuffer.add(f)
+        if (melBuffer.size > MEL_BUFFER_MAX) {
+            val excess = melBuffer.size - MEL_BUFFER_MAX
+            melBuffer.subList(0, excess).clear()
         }
     }
 
@@ -147,19 +254,22 @@ class WakeWordDetector(
         if (now < cooldownUntilMs) return
 
         val features = FloatArray(WakeWordModel.FRAMES * WakeWordModel.FEATURES)
+        val start = featureBuffer.size - WakeWordModel.FRAMES
         var idx = 0
-        for (frame in pendingFrames) {
-            System.arraycopy(frame, 0, features, idx, frame.size)
-            idx += frame.size
+        for (i in start until featureBuffer.size) {
+            val emb = featureBuffer[i]
+            System.arraycopy(emb, 0, features, idx, emb.size)
+            idx += emb.size
         }
 
         val confidence = try {
-            model.predict(features)
+            classifier.predict(features)
         } catch (e: Exception) {
-            Log.e(TAG, "Inference failed: ${e.message}")
+            Log.e(TAG, "Classifier inference failed: ${e.message}")
             onConfidence(ConfidenceSample(Float.NaN, 0f, 0f, 0f, 0f, e.message))
             return
         }
+
         var fMean = 0f
         var fMin = Float.MAX_VALUE
         var fMax = -Float.MAX_VALUE
@@ -169,12 +279,39 @@ class WakeWordDetector(
             if (f > fMax) fMax = f
         }
         fMean /= features.size
-        onConfidence(ConfidenceSample(confidence, fMean, fMin, fMax, 0f, null))
 
-        // Diagnostics: log any non-trivial confidence so we can see whether the
-        // model is producing any signal at all for the user's voice.
+        var mMean = 0f
+        var mMin = Float.MAX_VALUE
+        var mMax = -Float.MAX_VALUE
+        var melCount = 0
+        for (fr in melBuffer) {
+            for (v in fr) {
+                mMean += v
+                if (v < mMin) mMin = v
+                if (v > mMax) mMax = v
+                melCount++
+            }
+        }
+        if (melCount > 0) mMean /= melCount
+
+        var eMean = 0f
+        var eMin = Float.MAX_VALUE
+        var eMax = -Float.MAX_VALUE
+        var embCount = 0
+        for (emb in featureBuffer) {
+            for (v in emb) {
+                eMean += v
+                if (v < eMin) eMin = v
+                if (v > eMax) eMax = v
+                embCount++
+            }
+        }
+        if (embCount > 0) eMean /= embCount
+
+        onConfidence(ConfidenceSample(confidence, fMean, fMin, fMax, 0f, null, mMean, mMin, mMax, eMean, eMin, eMax))
+
         if (confidence >= LOG_FLOOR) {
-            Log.d(TAG, "Hey Nova confidence=$confidence (threshold=$threshold)")
+            Log.d(TAG, "Hey Nova confidence=$confidence (threshold=$threshold) mel=[$mMean,$mMin,$mMax] emb=[$eMean,$eMin,$eMax]")
         }
 
         if (confidence >= threshold) {
@@ -185,8 +322,7 @@ class WakeWordDetector(
                 paused = true
                 cooldownUntilMs = now + COOLDOWN_MS
                 // Release the microphone on the main thread (we are on the audio
-                // thread; stopping AudioRecord here would deadlock on join) so the
-                // SpeechRecognizer owns the mic during the session.
+                // thread; stopping AudioRecord here would deadlock on join).
                 mainHandler.post { audio.stop() }
                 onDetected()
             }
@@ -198,13 +334,24 @@ class WakeWordDetector(
     companion object {
         private const val TAG = "JaneWakeWord"
 
-        /** 128 ms FFT window. */
-        const val N_FFT = 2048
+        /** 80 ms of audio @ 16 kHz. */
+        const val CHUNK_SAMPLES = 1280
 
-        /** 64 ms frame stride → 16 frames ≈ 1.02 s total window. */
-        const val HOP_SAMPLES = 1024
+        /** 160 * 3 samples of overlap before each mel computation. */
+        const val MEL_OVERLAP_SAMPLES = 480
 
-        const val N_MELS = 96
+        /** Mel frames produced per 1280-sample chunk. */
+        const val MEL_FRAMES_PER_CHUNK = 8
+
+        /** Reference mel buffer cap (frames). */
+        const val MEL_BUFFER_MAX = 970
+
+        /** Reference embedding buffer cap. */
+        const val FEATURE_BUFFER_MAX = 120
+
+        /** Keep at most this many raw samples (enough for overlap + chunk). */
+        private const val RAW_BUFFER_MAX = 2048
+
         const val DEFAULT_THRESHOLD = 0.5f
 
         /** Consecutive above-threshold frames required before firing. */

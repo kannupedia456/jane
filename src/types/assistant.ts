@@ -8,7 +8,7 @@ export type AssistantEvent =
   | { type: 'audioLevel'; level: number }
   | { type: 'error'; message: string }
   | { type: 'wakeWordStatus'; enabled: boolean; threshold: number; modelLoaded: boolean; selfTest?: number; error?: string }
-  | { type: 'wakeWordConfidence'; value: number; featureMean?: number; featureMin?: number; featureMax?: number; featureStd?: number; error?: string | null }
+  | { type: 'wakeWordConfidence'; value: number; featureMean?: number; featureMin?: number; featureMax?: number; featureStd?: number; melMean?: number; melMin?: number; melMax?: number; embMean?: number; embMin?: number; embMax?: number; error?: string | null }
   | { type: 'wakeWordAudioLevel'; rms: number }
 
 export type AssistantEventHandler = (event: AssistantEvent) => void

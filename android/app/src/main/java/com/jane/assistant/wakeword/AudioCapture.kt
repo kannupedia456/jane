@@ -8,15 +8,18 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Captures 16 kHz mono PCM16 from the microphone on a dedicated background
- * thread and forwards each chunk to [onSamples] as normalized floats in
- * [-1, 1].
+ * thread and forwards each chunk to [onSamples] as raw int16 shorts.
+ *
+ * The OpenWakeWord feature pipeline expects int16 PCM (the melspectrogram model
+ * consumes the raw int16 values cast to float32, unnormalised), so this class
+ * delivers shorts rather than normalized floats.
  *
  * Guarantees a single recording session: [start] is a no-op while running and
  * [stop] fully releases the AudioRecord. The caller is responsible for
  * serializing access (the detector pauses capture during speech sessions).
  */
 class AudioCapture(
-    private val onSamples: (FloatArray) -> Unit,
+    private val onSamples: (ShortArray) -> Unit,
 ) {
     private val running = AtomicBoolean(false)
     private var thread: Thread? = null
@@ -65,14 +68,10 @@ class AudioCapture(
         record = rec
         thread = Thread({
             val buf = ShortArray(minBuf * 2)
-            val floats = FloatArray(buf.size)
             while (running.get()) {
                 val read = rec.read(buf, 0, buf.size)
                 if (read > 0) {
-                    for (i in 0 until read) {
-                        floats[i] = buf[i] / 32768f
-                    }
-                    onSamples(floats.copyOf(read))
+                    onSamples(buf.copyOf(read))
                 }
             }
         }, "JaneWakeWordAudio").apply { start() }
